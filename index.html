@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Cosmic Energy Adventure</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#080d20;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center}
+.wrap{width:min(100%,980px);padding:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+h1{font-size:clamp(20px,4vw,30px);margin:0;color:#a9eaff;text-shadow:0 0 14px #398cff}
+.stats{display:flex;gap:8px;flex-wrap:wrap;font-weight:700}
+.pill{background:#172449;border:1px solid #4262a6;border-radius:20px;padding:6px 12px;font-size:14px}
+.stage{position:relative;border:2px solid #5577c9;border-radius:16px;overflow:hidden;box-shadow:0 0 30px #2556a755;background:#111a3b}
+canvas{display:block;width:100%;height:auto;touch-action:none}
+.overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#071027d9;padding:18px;text-align:center}
+.panel{max-width:480px;background:#111d42ed;border:1px solid #668be0;border-radius:18px;padding:22px;box-shadow:0 10px 40px #0008}
+.panel h2{margin:0 0 8px;color:#a9eaff}
+.panel p{line-height:1.5;color:#d8e4ff}
+button{border:0;border-radius:12px;padding:11px 17px;background:linear-gradient(135deg,#6b5cff,#159ce8);color:white;font-weight:800;font-size:15px;cursor:pointer}
+button:active{transform:scale(.97)}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px}
+.pad{display:flex;gap:8px}
+.control{width:58px;height:54px;font-size:22px;background:#1b2c59;border:1px solid #6c8ee0;touch-action:none}
+.action{background:linear-gradient(135deg,#a43df0,#e34ca6);min-width:104px}
+.hint{text-align:center;color:#aabce6;font-size:12px;margin-top:8px}
+@media(min-width:700px){.controls{max-width:540px;margin:12px auto 0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>✦ COSMIC ENERGY ADVENTURE</h1><div class="stats"><span class="pill" id="level">Level 1</span><span class="pill" id="score">Energy: 0 / 8</span><span class="pill" id="lives">Hearts: ♥ ♥ ♥</span></div></header>
+<div class="stage">
+<canvas id="game" width="900" height="510" aria-label="Cosmic Energy Adventure game"></canvas>
+<div class="overlay" id="overlay"><div class="panel"><h2>Cosmic Energy Adventure</h2><p>एक नए योद्धा की यात्रा शुरू करो! चमकते Energy Orbs इकट्ठा करो, दुश्मनों से बचो और पोर्टल तक पहुँचो।</p><p><b>कंट्रोल:</b> ← → या A/D से चलो, Space से Jump, और ⚡ से Cosmic Blast। मोबाइल पर नीचे दिए बटन इस्तेमाल करो।</p><button id="start">START ADVENTURE</button></div></div>
+</div>
+<div class="controls">
+<div class="pad"><button class="control" id="left">◀</button><button class="control" id="right">▶</button><button class="control" id="jump">⤒</button></div>
+<button class="control action" id="blast">⚡ BLAST</button>
+</div>
+<div class="hint">Desktop: A/D या Arrow Keys · Jump: Space / ↑ · Blast: X · Pause: P</div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d'),W=c.width,H=c.height;
+const $=id=>document.getElementById(id);
+let running=false,paused=false,level=1,score=0,need=8,lives=3,keys={},frame=0,orb=[],foes=[],platforms=[],particles=[],portal={x:840,y:385,r:34},player;
+const rand=(a,b)=>a+Math.random()*(b-a);
+function makeLevel(){
+ player={x:70,y:390,w:34,h:48,vx:0,vy:0,on:false,inv:0,blast:0};
+ platforms=[{x:0,y:458,w:900,h:52},{x:180,y:370,w:145,h:18},{x:390,y:300,w:150,h:18},{x:625,y:365,w:125,h:18},{x:720,y:245,w:110,h:18}];
+ orb=[];foes=[];particles=[];need=7+level;
+ for(let i=0;i<need;i++){let p=platforms[1+(i%4)];orb.push({x:p.x+rand(18,p.w-18),y:p.y-27,r:10,taken:false,phase:rand(0,6)});}
+ for(let i=0;i<Math.min(2+level,5);i++){foes.push({x:rand(240,790),y:426,w:30,h:30,vx:rand(1,1.7)*(Math.random()<.5?-1:1),alive:true});}
+ portal={x:840,y:410,r:28};
+ updateUI();
+}
+function updateUI(){$('level').textContent='Level '+level;$('score').textContent='Energy: '+score+' / '+need;$('lives').textContent='Hearts: '+'♥ '.repeat(lives).trim();}
+function burst(x,y,color,n=12){for(let i=0;i<n;i++)particles.push({x,y,vx:rand(-3,3),vy:rand(-4,1),life:rand(18,35),color});}
+function rectHit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
+function resetPlayer(){player.x=70;player.y=390;player.vx=player.vy=0;player.inv=75;}
+function hurt(){if(player.inv>0)return;lives--;burst(player.x+15,player.y+20,'#ff5b8c',20);updateUI();if(lives<=0){end('GAME OVER','तुम्हारी यात्रा यहाँ रुकी। फिर से कोशिश करो और सभी Energy Orbs इकट्ठा करो।');}else resetPlayer();}
+function end(title,msg){running=false;$('overlay').style.display='flex';$('overlay').innerHTML=`<div class="panel"><h2>${title}</h2><p>${msg}</p><p><b>Level ${level} · Energy ${score}</b></p><button id="again">PLAY AGAIN</button></div>`;$('again').onclick=()=>start();}
+function start(){level=1;score=0;lives=3;makeLevel();running=true;paused=false;$('overlay').style.display='none';}
+function nextLevel(){level++;score=0;makeLevel();burst(840,410,'#9afcff',35);}
+function blast(){if(!running||paused||player.blast>0)return;player.blast=28;let bx=player.x+(player.vx>=0?player.w:-95),by=player.y-4;let beam={x:bx,y:by,w:105,h:player.h+8};foes.forEach(f=>{if(f.alive&&rectHit(beam,f)){f.alive=false;burst(f.x,f.y,'#c77aff',16);}});burst(player.x+17,player.y+20,'#78f7ff',10);}
+function update(){
+ if(!running||paused)return;frame++;
+ let left=keys.ArrowLeft||keys.a||keys.A,right=keys.ArrowRight||keys.d||keys.D;
+ player.vx=(right?4.1:0)-(left?4.1:0);player.x+=player.vx;player.x=Math.max(0,Math.min(W-player.w,player.x));
+ if((keys[' ']||keys.ArrowUp||keys.w||keys.W)&&player.on){player.vy=-12;player.on=false;}
+ player.vy+=.55;player.y+=player.vy;player.on=false;
+ platforms.forEach(p=>{if(player.vy>=0&&player.x+player.w>p.x&&player.x<p.x+p.w&&player.y+player.h>=p.y&&player.y+player.h<=p.y+player.vy+12){player.y=p.y-player.h;player.vy=0;player.on=true;}});
+ if(player.y>H+60)hurt();
+ if(player.inv>0)player.inv--;if(player.blast>0)player.blast--;
+ orb.forEach(o=>{if(!o.taken&&Math.hypot(player.x+17-o.x,player.y+20-o.y)<27){o.taken=true;score++;burst(o.x,o.y,'#73f6ff');updateUI();}});
+ foes.forEach(f=>{if(!f.alive)return;f.x+=f.vx;if(f.x<140||f.x>850)f.vx*=-1;if(rectHit(player,f)&&player.inv<=0)hurt();});
+ particles=particles.filter(p=>p.life-->0);particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.08;});
+ if(score>=need&&Math.hypot(player.x+17-portal.x,player.y+24-portal.y)<55)nextLevel();
+}
+function draw(){
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#101a48');g.addColorStop(1,'#30215d');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ for(let i=0;i<90;i++){let x=(i*127+frame*.12)%W,y=(i*71)%330;ctx.fillStyle=i%4?'#9acbff':'#fff';ctx.globalAlpha=.35+(i%5)*.1;ctx.fillRect(x,y,2,2);}ctx.globalAlpha=1;
+ // distant moons and skyline
+ ctx.fillStyle='#263b77';ctx.beginPath();ctx.arc(730,100,55,0,Math.PI*2);ctx.fill();ctx.fillStyle='#5268a9';ctx.beginPath();ctx.arc(713,85,13,0,Math.PI*2);ctx.fill();
+ for(let i=0;i<7;i++){let x=i*145-25;ctx.fillStyle='#182956';ctx.fillRect(x,315-(i%3)*35,75,145);}
+ platforms.forEach((p,i)=>{ctx.fillStyle='#243b70';ctx.fillRect(p.x,p.y,p.w,p.h);ctx.fillStyle='#5ce8f2';ctx.fillRect(p.x,p.y,p.w,4);});
+ orb.forEach(o=>{if(o.taken)return;let yy=o.y+Math.sin(frame*.07+o.phase)*5;ctx.shadowBlur=20;ctx.shadowColor='#54f6ff';ctx.fillStyle='#8affff';ctx.beginPath();ctx.arc(o.x,yy,o.r,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(o.x-3,yy-3,3,0,Math.PI*2);ctx.fill();});
+ // portal
+ ctx.save();ctx.translate(portal.x,portal.y);ctx.rotate(frame*.025);ctx.strokeStyle=score>=need?'#8affdb':'#596b9e';ctx.lineWidth=7;ctx.shadowBlur=score>=need?24:0;ctx.shadowColor='#5dffdd';ctx.beginPath();ctx.ellipse(0,0,22,34,0,0,Math.PI*2);ctx.stroke();ctx.restore();ctx.shadowBlur=0;
+ foes.forEach(f=>{if(!f.alive)return;ctx.fillStyle='#a64c9c';ctx.beginPath();ctx.arc(f.x+15,f.y+15,15,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffb6ef';ctx.fillRect(f.x+7,f.y+10,5,4);ctx.fillRect(f.x+19,f.y+10,5,4);});
+ // hero
+ if(!(player.inv>0&&frame%8<4)){ctx.fillStyle='#1c2a53';ctx.fillRect(player.x+5,player.y+18,25,29);ctx.fillStyle='#43d8f2';ctx.fillRect(player.x+7,player.y+22,21,4);ctx.fillStyle='#f1c5a2';ctx.beginPath();ctx.arc(player.x+17,player.y+12,13,0,Math.PI*2);ctx.fill();ctx.fillStyle='#273b83';ctx.beginPath();ctx.moveTo(player.x+5,player.y+8);ctx.lineTo(player.x+11,player.y-3);ctx.lineTo(player.x+20,player.y+1);ctx.lineTo(player.x+29,player.y+7);ctx.lineTo(player.x+24,player.y+12);ctx.lineTo(player.x+7,player.y+12);ctx.fill();ctx.fillStyle='#263b80';ctx.fillRect(player.x+5,player.y+44,10,8);ctx.fillRect(player.x+20,player.y+44,10,8);}
+ if(player.blast>0){ctx.fillStyle='#8afaff88';ctx.fillRect(player.x+player.w,player.y-4,100,55);}
+ particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/35);ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,4,4);});ctx.globalAlpha=1;
+ if(score<need){ctx.fillStyle='#fff';ctx.font='16px system-ui';ctx.fillText('Collect '+(need-score)+' more energy orbs',20,28);}else{ctx.fillStyle='#9affdf';ctx.font='bold 18px system-ui';ctx.fillText('PORTAL UNLOCKED! Reach the portal →',20,28);}
+ if(paused){ctx.fillStyle='#071027aa';ctx.fillRect(0,0,W,H);ctx.fillStyle='white';ctx.font='bold 38px system-ui';ctx.textAlign='center';ctx.fillText('PAUSED',W/2,H/2);ctx.textAlign='left';}
+}
+function loop(){update();draw();requestAnimationFrame(loop);}
+function bindHold(id,key){let el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true;el.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>el.addEventListener(ev,()=>keys[key]=false));}
+bindHold('left','ArrowLeft');bindHold('right','ArrowRight');bindHold('jump',' ');
+$('blast').addEventListener('pointerdown',e=>{e.preventDefault();blast()});
+window.addEventListener('keydown',e=>{if([' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))e.preventDefault();keys[e.key]=true;if(e.key.toLowerCase()==='x')blast();if(e.key.toLowerCase()==='p'&&running)paused=!paused;});
+window.addEventListener('keyup',e=>keys[e.key]=false);
+$('start').onclick=start;
+makeLevel();loop();
+})();
+</script>
+</body>
+</html>
